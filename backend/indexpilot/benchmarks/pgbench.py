@@ -1,3 +1,4 @@
+import os
 import platform
 import subprocess
 import time
@@ -14,6 +15,32 @@ AUTH = (
 )
 
 
+def _docker_prefix(settings: Settings) -> list[str]:
+    use_wsl = False
+    if platform.system() == "Windows":
+        if "INDEXPILOT_USE_WSL" in os.environ:
+            use_wsl = os.environ["INDEXPILOT_USE_WSL"].lower() in ("1", "true")
+        else:
+            try:
+                res = subprocess.run(
+                    ["docker", "compose", "version"],
+                    capture_output=True,
+                    timeout=3,
+                )
+                use_wsl = res.returncode != 0
+            except Exception:
+                use_wsl = True
+    return (["wsl", "--exec"] if use_wsl else []) + [
+        "docker",
+        "compose",
+        "--project-name",
+        settings.compose_project,
+        "exec",
+        "-T",
+        "postgres",
+    ]
+
+
 class ContainerClient:
     """Fixed local Compose transport. No credential appears in argv, scripts or returned errors."""
 
@@ -22,15 +49,7 @@ class ContainerClient:
         self.job_id, self.check = job_id, check
         self.folder = "/tmp/indexpilot_bench_" + job_id.hex
         self.application = "indexpilot-bench-" + job_id.hex
-        self.prefix = (["wsl", "--exec"] if platform.system() == "Windows" else []) + [
-            "docker",
-            "compose",
-            "--project-name",
-            settings.compose_project,
-            "exec",
-            "-T",
-            "postgres",
-        ]
+        self.prefix = _docker_prefix(settings)
 
     def call(self, arguments, *, data=None, timeout=15):
         self.check()
